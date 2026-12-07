@@ -833,6 +833,10 @@ def dashboard():
                 "numero_ordem": r.numero_ordem,
                 "dias_atraso": dias_atraso,
             })
+    # Preservar a quantidade de débitos para os indicadores financeiros.
+    quantidade_orgaos_60_dias = len(orgaos_60_dias)
+    orgaos_60_dias = debitos_mais_atrasados(
+        orgaos_60_dias, lambda x: " ".join(x["nome_orgao"].casefold().split()), "data_debito")
     orgaos_60_dias.sort(key=lambda x: (-x["dias_atraso"], x["nome_orgao"].lower()))
 
     anos = sorted({r.data_debito.year for r in orgaos if r.data_debito})
@@ -929,7 +933,7 @@ def dashboard():
             "quantidade": org_qtd,
             "quantidade_pago": org_qtd_pago,
             "quantidade_nao_pago": org_qtd_nao_pago,
-            "quantidade_60_dias": len(orgaos_60_dias),
+            "quantidade_60_dias": quantidade_orgaos_60_dias,
             "por_ano": org_por_ano,
             "top_devedores": org_top_devedores,
         },
