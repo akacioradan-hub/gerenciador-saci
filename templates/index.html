@@ -8,8 +8,8 @@
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
 <link rel="shortcut icon" href="{{ url_for('static', filename='favicon.ico') }}">
 <link rel="apple-touch-icon" href="{{ url_for('static', filename='favicon.png') }}">
-<link rel="stylesheet" href="/static/style.css?v=20261104-historico-pagamentos">
-<link rel="stylesheet" href="/static/visual.css?v=20261022-editar-cadastros">
+<link rel="stylesheet" href="/static/style.css?v=20261005-fluxo-geral">
+<link rel="stylesheet" href="/static/visual.css?v=20261017-historico-discreto">
 </head>
 <body>
 <div class="app-shell">
@@ -77,7 +77,7 @@
 
       <section id="clientes" class="tab">
         <div class="page-head">
-          <div><span class="eyebrow">CADASTRO</span><h2>Controle de Clientes Bloqueados Saci</h2><p>Clientes quitados saem automaticamente da lista de bloqueados, da consulta externa e da seleção de pagamentos. O cadastro e os pagamentos permanecem disponíveis nos filtros de histórico.</p></div>
+          <div><span class="eyebrow">CADASTRO</span><h2>Controle de Clientes Bloqueados Saci</h2><p>Consulte os clientes cadastrados e abra a ficha somente quando precisar cadastrar ou editar.</p></div>
           <button id="novoClienteBtn" class="primary new-client-btn" type="button">+ Novo cliente</button>
         </div>
         <div id="clienteCadastroCard" class="card client-card hidden">
@@ -131,15 +131,15 @@
           </form>
         </div>
         <div id="clienteFinanceiro" class="card mt client-finance-card">
-          <div class="section-label">Resumo financeiro dos clientes</div>
+          <div class="section-label">Totais dos clientes filtrados</div>
           <div class="dashboard-recebidos mt">
             <div class="card gov-kpi gov-open"><span>Total a receber</span><strong id="clientesTotalReceber" class="ui-negative">R$ 0,00</strong></div>
-            <div class="card gov-kpi gov-paid"><span>Total recebido (histórico)</span><strong id="clientesTotalRecebido" class="ui-positive">R$ 0,00</strong></div>
+            <div class="card gov-kpi gov-paid"><span>Total recebido</span><strong id="clientesTotalRecebido" class="ui-positive">R$ 0,00</strong></div>
           </div>
           <p id="clientesTotaisAviso" class="form-hint" aria-live="polite"></p>
           <div class="card-head finance-head">
             <div><h3>Recebimentos e histórico do cliente</h3></div>
-            <label class="finance-client-select">Cliente com dívida em aberto<select id="pagCliente" required><option value="">Selecione...</option></select></label>
+            <label class="finance-client-select">Cliente<select id="pagCliente" required><option value="">Selecione...</option></select></label>
           </div>
 
           <div class="finance-summary-grid">
@@ -169,23 +169,10 @@
           </div>
         </div>
 
-<div id="clientesHistoricoRecebimentos" class="card mt">
-          <div class="toolbar"><div><h3>Histórico de pagamentos recebidos</h3><p class="form-hint">Consulte os pagamentos registrados de todos os clientes, inclusive os que já quitaram a dívida. Os descontos aparecem separados e não são somados ao valor recebido.</p></div></div>
-          <div class="rec-filtros mt cliente-recebimentos-filtros">
-            <label>Buscar cliente<input type="search" id="historicoPagBusca" placeholder="Nome do cliente..."></label>
-            <label>Pagamento de<input type="date" id="historicoPagDe"></label>
-            <label>Pagamento até<input type="date" id="historicoPagAte"></label>
-            <div class="cliente-historico-filtro-acoes"><button type="button" class="secondary" id="historicoPagLimpar">Limpar filtros</button></div>
-          </div>
-          <div class="cliente-historico-recebidos-resumo" aria-live="polite"><span id="historicoPagResumo">Nenhum pagamento registrado.</span><strong id="historicoPagTotal">R$ 0,00</strong></div>
-          <div class="table-wrap"><table><thead><tr><th>Data</th><th>Cliente</th><th>Valor recebido</th><th>Desconto</th><th>Observação</th><th>Ações</th></tr></thead><tbody id="historicoPagBody"><tr><td colspan="6" class="empty">Carregando histórico...</td></tr></tbody></table></div>
-          <div class="table-pagination"><span id="historicoPagPaginaResumo" aria-live="polite"></span><nav id="historicoPagPaginas" aria-label="Páginas do histórico de pagamentos"></nav></div>
-        </div>
-
-        <div class="card mt">
-          <div class="toolbar"><h3 id="clientesListaTitulo">Clientes bloqueados</h3><input id="buscaCliente" placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail..."></div>
+<div class="card mt">
+          <div class="toolbar"><h3>Clientes cadastrados</h3><input id="buscaCliente" placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail..."></div>
           <div class="rec-filtros mt">
-            <label>Situação<select id="clienteFiltroStatus"><option value="">Bloqueados</option><option value="DEVEDOR">A receber</option><option value="COM_PAGAMENTOS">Recebidos</option><option value="ATRASADO">Atrasado</option><option value="EM ABERTO">Em aberto</option><option value="SEM PREVISÃO">Sem previsão</option><option value="QUITADO">Quitados (histórico)</option></select></label>
+            <label>Situação<select id="clienteFiltroStatus"><option value="">Todas</option><option value="DEVEDOR">A receber</option><option value="COM_PAGAMENTOS">Recebidos</option><option value="ATRASADO">Atrasado</option><option value="EM ABERTO">Em aberto</option><option value="SEM PREVISÃO">Sem previsão</option><option value="QUITADO">Quitado</option></select></label>
             <label>Tipo de pessoa<select id="clienteFiltroTipo"><option value="">Todas</option><option value="PF">Pessoa física</option><option value="PJ">Pessoa jurídica</option></select></label>
             <label>Previsão de<input type="date" id="clientePrevisaoDe"></label>
             <label>Previsão até<input type="date" id="clientePrevisaoAte"></label>
@@ -250,7 +237,7 @@
       <section id="despesas" class="tab">
         <div class="page-head"><div><span class="eyebrow">CONTAS A PAGAR</span><h2>Despesas Gerais</h2><p>Organize os custos da loja e acompanhe o que falta pagar.</p></div><div class="desp-header-actions"><label class="desp-month-selector">Mês de competência<input id="despMes" type="month" required></label><button class="primary" id="novaDespesa" type="button">Nova despesa</button><button class="secondary" id="despAbrirVinculados" type="button" aria-expanded="false" aria-controls="despVinculadosCard">Novo cadastro</button></div></div>
         <div class="gov-summary-grid mt">
-          <div class="card gov-kpi"><span>Total exibido no mês</span><strong id="despTotal">R$ 0,00</strong></div>
+          <div class="card gov-kpi"><span>Total do mês</span><strong id="despTotal">R$ 0,00</strong></div>
           <div class="card gov-kpi gov-paid"><span>Pago</span><strong id="despPagoTotal" class="ui-positive">R$ 0,00</strong></div>
           <div class="card gov-kpi gov-open"><span>A pagar</span><strong id="despAberto" class="ui-negative">R$ 0,00</strong></div>
           <div class="card gov-kpi gov-open"><span>Em atraso</span><strong id="despAtrasado" class="ui-negative">R$ 0,00</strong></div>
@@ -279,11 +266,10 @@
             <div class="form-actions"><button type="submit" class="primary">Salvar</button><button type="button" class="secondary" id="despCancelar">Cancelar</button></div>
           </form>
         </dialog>
-        <dialog class="desp-modal hidden" id="despVinculadosCard" aria-labelledby="despVinculadosTitulo"><div class="desp-modal-head"><h3 id="despVinculadosTitulo">Cadastros vinculados</h3><button id="despVinculadosFechar" type="button" aria-label="Fechar cadastros vinculados">×</button></div><p>Consulte, edite ou cadastre funcionários, veículos, fornecedores e terceirizados sem perder o vínculo com as despesas registradas.</p>
-          <div class="desp-catalog-nav" role="group" aria-label="Tipo de cadastro"><button type="button" class="secondary desp-catalog-tab" data-desp-catalog="funcionarios" aria-pressed="true">Funcionários</button><button type="button" class="secondary desp-catalog-tab" data-desp-catalog="veiculos" aria-pressed="false">Veículos</button><button type="button" class="secondary desp-catalog-tab" data-desp-catalog="fornecedores" aria-pressed="false">Fornecedores</button><button type="button" class="secondary desp-catalog-tab" data-desp-catalog="terceirizados" aria-pressed="false">Terceirizados</button></div>
-          <div class="desp-catalog-toolbar"><div><h4 id="despCadTitulo">Funcionários cadastrados</h4><p id="despCadContagem" class="form-hint">Selecione um registro para editar.</p></div><button type="button" class="primary" id="despNovoCadastro">+ Novo funcionário</button></div>
-          <form id="despCadForm" class="gov-form hidden" aria-labelledby="despCadFormTitulo">
-            <h4 id="despCadFormTitulo" class="desp-cad-form-titulo">Novo funcionário</h4>
+        <dialog class="desp-modal hidden" id="despVinculadosCard" aria-labelledby="despVinculadosTitulo"><div class="desp-modal-head"><h3 id="despVinculadosTitulo">Cadastros vinculados</h3><button id="despVinculadosFechar" type="button" aria-label="Fechar cadastros vinculados">×</button></div><p>Cadastre funcionários, veículos, fornecedores e terceirizados. Use os filtros em Contas do mês para consultar as despesas de cada um.</p>
+          <div class="desp-catalog-nav"><button type="button" class="secondary" data-desp-catalog="funcionarios">+ Cadastrar funcionário</button><button type="button" class="secondary" data-desp-catalog="veiculos">+ Cadastrar veículo</button><button type="button" class="secondary" data-desp-catalog="fornecedores">+ Cadastrar fornecedor</button><button type="button" class="secondary" data-desp-catalog="terceirizados">+ Cadastrar terceirizado</button></div>
+          <h4 id="despCadTitulo">Funcionários</h4>
+          <form id="despCadForm" class="gov-form hidden">
             <input id="despCadId" type="hidden">
             <label>Nome / modelo *<input id="despCadNome" maxlength="180" required></label>
             <label data-desp-field="funcionarios">Data de nascimento<input id="despCadNascimento" type="date"></label>
@@ -295,11 +281,12 @@
             <label data-desp-field="veiculos">Ano<input id="despCadAno" type="number" min="1900" max="2100"></label>
             <label data-desp-field="fornecedores terceirizados">CPF/CNPJ<input id="despCadDocumento" maxlength="30"></label>
             <label>Observações<input id="despCadObservacoes" maxlength="5000"></label>
-            <div class="form-actions"><button class="primary" type="submit" id="despCadSalvar">Salvar cadastro</button><button class="secondary" id="despCadCancelar" type="button">Cancelar</button></div>
+            <div class="form-actions"><button class="primary" type="submit">Salvar cadastro</button><button class="secondary" id="despCadCancelar" type="button">Cancelar</button></div>
           </form>
-          <div class="table-wrap mt" id="despListaCadastros"><table><thead id="despCadHead"><tr><th>Nome</th><th>Cargo</th><th>Data de nascimento</th><th>Endereço</th><th>Telefone</th><th>Ações</th></tr></thead><tbody id="despCadBody"></tbody></table></div>
+          <div class="desp-catalog-nav"><button type="button" class="secondary" id="despExibirCadastros" aria-expanded="false" aria-controls="despListaCadastros">Exibir cadastrados</button></div>
+          <div class="table-wrap mt hidden" id="despListaCadastros"><table><thead id="despCadHead"><tr><th>Nome</th><th>Cargo</th><th>Data de nascimento</th><th>Endereço</th><th>Telefone</th><th>Ações</th></tr></thead><tbody id="despCadBody"></tbody></table></div>
         </dialog>
-        <div class="card mt" id="despContasCard"><div class="toolbar"><div><h3>Contas do mês e pendências anteriores</h3><p id="despContagem">Contas de meses anteriores não pagas continuam aparecendo até a quitação, mantendo competência e vencimento originais. Custos fixos recorrentes são lançamentos novos de cada mês.</p></div><a class="secondary gov-export" id="despExportar" href="/api/exportar/despesas.csv">Exportar CSV</a></div>
+        <div class="card mt" id="despContasCard"><div class="toolbar"><div><h3>Contas do mês</h3><p id="despContagem">Contas vencidas ficam urgentes. Custos fixos com repetição ativa são criados em aberto ao acessar o sistema no novo mês.</p></div><a class="secondary gov-export" id="despExportar" href="/api/exportar/despesas.csv">Exportar CSV</a></div>
           <div class="desp-filters desp-main-filters">
           <label>Grupo<select id="despFiltroGrupo"><option value="">Todos</option><option>Custos fixos</option><option>Fornecedores</option><option>Despesas variáveis</option></select></label>
           <label>Situação<select id="despFiltroStatus"><option value="">Todas</option><option value="aberto">Em aberto</option><option value="atrasado">Atrasadas</option><option value="pago">Pagas</option></select></label>
@@ -308,7 +295,7 @@
           <label>Pagamento de<input type="date" id="despPagamentoDe"></label>
           <label>Pagamento até<input type="date" id="despPagamentoAte"></label>
           </div>
-          <p class="form-hint">As datas de pagamento filtram apenas contas pagas. Pendências antigas continuam na listagem geral e nos filtros Em aberto e Atrasadas até serem quitadas.</p>
+          <p class="form-hint">As datas de pagamento filtram as contas pagas do mês de competência selecionado.</p>
           <div class="desp-filter-tools"><details class="desp-extra-filters"><summary>Mais filtros</summary><div class="desp-filters">
           <label>Categoria<select id="despFiltroCategoria"><option value="">Todas</option></select></label>
           <label>Funcionário<select id="despFiltroFuncionario"></select></label><label>Veículo<select id="despFiltroVeiculo"></select></label><label>Terceirizado<select id="despFiltroTerceirizado"></select></label>
@@ -386,10 +373,6 @@
 </dialog>
 <script>window.IS_ADMIN = {{ 'true' if is_admin else 'false' }};</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<dialog id="clienteHistoricoModal" class="receita-modal" aria-labelledby="clienteHistoricoNome">
-  <div class="rec-modal-head"><div><h3 id="clienteHistoricoNome">Histórico do cliente</h3><p class="form-hint" id="clienteHistoricoResumo"></p></div><button type="button" class="secondary" id="clienteHistoricoFechar">Fechar</button></div>
-  <div class="table-wrap receipt-scroll"><table><thead><tr><th>Data</th><th>Valor recebido</th><th>Desconto</th><th>Observação</th><th>Ações</th></tr></thead><tbody id="clienteHistoricoBody"></tbody></table></div>
-</dialog>
 <dialog id="pagEditarModal" class="receita-modal" aria-labelledby="pagEditarTitulo">
 <form id="pagEditarForm" class="rec-form">
 <h3 id="pagEditarTitulo" class="rec-full">Editar pagamento do cliente</h3>
@@ -399,9 +382,9 @@
 <p id="pagEditarErro" class="rec-error rec-full" role="alert"></p>
 <div class="form-actions rec-full"><button type="submit" class="primary">Salvar alterações</button><button type="button" class="secondary" id="pagEditarCancelar">Cancelar</button></div>
 </form></dialog>
-<script src="/static/app.js?v=20261104-historico-pagamentos"></script>
-<script src="/static/despesas.js?v=20261102-pendencias-anteriores"></script>
-<script src="/static/receitas.js?v=20261102-pendencias-anteriores"></script>
+<script src="/static/app.js?v=20261017-historico-discreto"></script>
+<script src="/static/despesas.js?v=20261012-categoria-selecao"></script>
+<script src="/static/receitas.js?v=20261020-filtro-notas"></script>
 <script src="/static/fluxo_caixa.js?v=20261005-entradas"></script>
 <script src="/static/contrato_edicao.js?v=20261005-edicao-contrato"></script>
 </body>

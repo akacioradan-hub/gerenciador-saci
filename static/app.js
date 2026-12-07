@@ -5,7 +5,6 @@ let clientes=[];
 let paginaClientes=1,paginaOrgaos=1;
 const LINHAS_TABELA=5;
 let pagamentos=[];
-let paginaHistoricoPagamentos=1;
 let charts={};
 let consultaResumoDashboard=0;
 
@@ -23,11 +22,8 @@ function preencherClientes(){
   const select=document.getElementById('pagCliente');
   if(!select)return;
   const selecionado=select.value;
-  // A seleção de recebimentos mostra somente clientes com saldo devedor.
-  // Quitados permanecem no banco e podem ser consultados pelo filtro de histórico da tabela.
-  const devedores=clientes.filter(c=>Number(c.saldo)>0);
-  select.innerHTML='<option value="">Selecione...</option>'+devedores.map(c=>`<option value="${Number(c.id)}">${escaparFinanceiro(c.nome)}</option>`).join('');
-  select.value=devedores.some(c=>String(c.id)===selecionado)?selecionado:'';
+  select.innerHTML='<option value="">Selecione...</option>'+clientes.map(c=>`<option value="${c.id}">${escaparFinanceiro(c.nome)}</option>`).join('');
+  select.value=clientes.some(c=>String(c.id)===selecionado)?selecionado:'';
   renderFinanceiroCliente();
 }
 function renderFinanceiroCliente(){
@@ -35,8 +31,7 @@ function renderFinanceiroCliente(){
   const cliente=clientes.find(c=>Number(c.id)===id);
   const valores={finDivida:moeda(cliente?.divida),finPago:moeda(cliente?.total_pago),finDesconto:'Descontos: '+moeda(cliente?.total_desconto),finSaldo:moeda(cliente?.saldo),finPrevisao:cliente?dataBR(cliente.previsao):'—'};
   Object.entries(valores).forEach(([campo,valor])=>{const el=document.getElementById(campo);if(el)el.textContent=valor});
-  // A seleção de pagamentos não deve permitir clientes sem dívida pendente.
-  document.querySelectorAll('#pagamentoForm input, #pagamentoForm button').forEach(el=>el.disabled=!cliente||Number(cliente.saldo)<=0);
+  document.querySelectorAll('#pagamentoForm input, #pagamentoForm button').forEach(el=>el.disabled=!cliente);
   const novaPrevisao=document.getElementById('pagNovaPrevisao');
   if(novaPrevisao.dataset.cliente!==String(id)){novaPrevisao.value='';novaPrevisao.dataset.cliente=String(id)}
   atualizarResumoPagamento();
@@ -47,49 +42,8 @@ function renderFinanceiroCliente(){
   body.innerHTML=historico.length?historico.map(p=>`<tr><td>${dataBR(p.data)}</td><td>${moeda(p.valor)}</td><td>${moeda(p.desconto)}</td><td style="white-space:pre-wrap;min-width:150px;overflow-wrap:anywhere">${escaparFinanceiro(p.observacao||'Sem observação')}</td><td><div class="acoes"><button type="button" class="edit icon-btn" title="Editar pagamento" aria-label="Editar pagamento" onclick="editarPagamentoCliente(${Number(p.id)})"><span aria-hidden="true">✎</span></button><button type="button" class="danger icon-btn" title="Reverter pagamento" aria-label="Reverter pagamento" onclick="excluirPagamento(${Number(p.id)})"><span aria-hidden="true">↶</span></button></div></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum pagamento registrado para este cliente.</td></tr>';
 }
 
-// Histórico geral de recebimentos: somente o valor realmente pago entra no total;
-// descontos ficam disponíveis como informação separada.
-function pagamentosRecebidosFiltrados(){
-  const busca=(document.getElementById('historicoPagBusca')?.value||'').trim().toLocaleLowerCase('pt-BR');
-  const de=document.getElementById('historicoPagDe')?.value||'';
-  const ate=document.getElementById('historicoPagAte')?.value||'';
-  if(de&&ate&&de>ate)return [];
-  return pagamentos.filter(p=>Number(p.valor)>0 &&
-    (!busca||String(p.cliente_nome||'').toLocaleLowerCase('pt-BR').includes(busca))&&
-    (!de||p.data>=de)&&(!ate||p.data<=ate))
-    .slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||Number(b.id)-Number(a.id));
-}
-function renderHistoricoPagamentosRecebidos(){
-  const body=document.getElementById('historicoPagBody');
-  if(!body)return;
-  const itens=pagamentosRecebidosFiltrados();
-  const de=document.getElementById('historicoPagDe').value;
-  const ate=document.getElementById('historicoPagAte').value;
-  const invalido=de&&ate&&de>ate;
-  // Centavos inteiros evitam erros de soma em valores como R$ 0,10 + R$ 0,20.
-  const centavos=itens.reduce((total,p)=>total+Math.round(Number(p.valor||0)*100),0);
-  document.getElementById('historicoPagTotal').textContent=moeda(centavos/100);
-  document.getElementById('historicoPagResumo').textContent=invalido?'A data inicial não pode ser posterior à data final.':`${itens.length} pagamento(s) recebido(s) · Total do período e da busca:`;
-  paginaHistoricoPagamentos=Math.min(paginaHistoricoPagamentos,Math.max(1,Math.ceil(itens.length/LINHAS_TABELA)));
-  renderPaginacaoTabela('historicoPag',paginaHistoricoPagamentos,itens.length,mudarPaginaHistoricoPagamentos);
-  body.innerHTML=itens.length?itens.slice((paginaHistoricoPagamentos-1)*LINHAS_TABELA,paginaHistoricoPagamentos*LINHAS_TABELA).map(p=>`<tr>
-    <td>${dataBR(p.data)}</td>
-    <td><strong>${escaparFinanceiro(p.cliente_nome||'Cliente')}</strong></td>
-    <td class="ui-positive">${moeda(p.valor)}</td>
-    <td>${moeda(p.desconto)}</td>
-    <td class="cliente-recebimento-obs">${escaparFinanceiro(p.observacao||'—')}</td>
-    <td><button type="button" class="view icon-btn" title="Ver histórico do cliente" aria-label="Ver histórico completo de ${escaparFinanceiro(p.cliente_nome||'cliente')}" onclick="verHistoricoCliente(${Number(p.cliente_id)})">↺</button></td>
-  </tr>`).join(''):`<tr><td colspan="6" class="empty">${invalido?'Corrija o período selecionado.':'Nenhum pagamento recebido encontrado para os filtros.'}</td></tr>`;
-}
-function mudarPaginaHistoricoPagamentos(n){
-  if(!Number.isInteger(n)||n<1||n>Math.ceil(pagamentosRecebidosFiltrados().length/LINHAS_TABELA))return;
-  paginaHistoricoPagamentos=n;
-  renderHistoricoPagamentosRecebidos();
-}
-function atualizarFiltrosHistoricoPagamentos(){paginaHistoricoPagamentos=1;renderHistoricoPagamentosRecebidos()}
-
 async function carregarClientes(){paginaClientes=1;clientes=await api('/api/clientes');renderClientes();preencherClientes()}
-async function carregarPagamentos(){pagamentos=await api('/api/pagamentos');renderFinanceiroCliente();renderHistoricoPagamentosRecebidos();if(document.getElementById('clienteFiltroStatus').value==='COM_PAGAMENTOS')renderClientes()}
+async function carregarPagamentos(){pagamentos=await api('/api/pagamentos');renderFinanceiroCliente();if(document.getElementById('clienteFiltroStatus').value==='COM_PAGAMENTOS')renderClientes()}
 
 function graficoBarras(nome,id,labels,datasets,horizontal=false,empilhado=false){
   destroyChart(nome);
@@ -218,31 +172,16 @@ function documentoFormatado(v){
 }
 function localCliente(c){return [c.cidade,c.uf].filter(Boolean).join('/')||'-'}
 
-function filtrarClientesNoControle(incluirQuitadosNoResumo=false){
+function clientesFiltrados(){
   const valor=id=>document.getElementById(id).value;
   const busca=valor('buscaCliente').trim().toLocaleLowerCase('pt-BR'),situacao=valor('clienteFiltroStatus'),tipo=valor('clienteFiltroTipo'),de=valor('clientePrevisaoDe'),ate=valor('clientePrevisaoAte');
   if(de&&ate&&de>ate)return [];
-  const correspondeSituacao=c=>{
-    if(situacao==='QUITADO')return Number(c.saldo)<=0;
-    if(situacao==='COM_PAGAMENTOS')return Number(c.total_pago||0)>0;
-    // O resumo de recebimentos não pode perder o histórico de um cliente
-    // apenas porque a quitação removeu esse cliente da lista de bloqueados.
-    if(Number(c.saldo)<=0 && !incluirQuitadosNoResumo)return false;
-    if(!situacao)return true;
-    if(situacao==='DEVEDOR')return Number(c.saldo)>0;
-    return c.status===situacao;
-  };
-  return clientes.filter(c=>(!busca||[c.nome,c.cpf_cnpj,c.telefone,c.whatsapp,c.email].some(v=>String(v||'').toLocaleLowerCase('pt-BR').includes(busca)))&&(!tipo||c.tipo_pessoa===tipo)&&correspondeSituacao(c)&&(!de||(c.previsao&&c.previsao>=de))&&(!ate||(c.previsao&&c.previsao<=ate)));
+  return clientes.filter(c=>(!busca||[c.nome,c.cpf_cnpj,c.telefone,c.whatsapp,c.email].some(v=>String(v||'').toLocaleLowerCase('pt-BR').includes(busca)))&&(!tipo||c.tipo_pessoa===tipo)&&(!situacao||(situacao==='DEVEDOR'?Number(c.saldo)>0:situacao==='COM_PAGAMENTOS'?Number(c.total_pago||0)>0:c.status===situacao))&&(!de||(c.previsao&&c.previsao>=de))&&(!ate||(c.previsao&&c.previsao<=ate)));
 }
-function clientesFiltrados(){return filtrarClientesNoControle(false)}
-function clientesParaTotalRecebido(){return filtrarClientesNoControle(true)}
 function atualizarFiltrosClientes(){paginaClientes=1;renderClientes()}
 function renderClientes(){
   const body=document.getElementById('clientesBody'),filtrados=clientesFiltrados();
-  const situacaoSelecionada=document.getElementById('clienteFiltroStatus').value;
-  const tituloLista=document.getElementById('clientesListaTitulo');
-  if(tituloLista)tituloLista.textContent=situacaoSelecionada==='QUITADO'?'Clientes quitados (histórico)':situacaoSelecionada==='COM_PAGAMENTOS'?'Pagamentos recebidos (histórico)':'Clientes bloqueados';
-  const mostrarHistorico=situacaoSelecionada==='COM_PAGAMENTOS';
+  const mostrarHistorico=document.getElementById('clienteFiltroStatus').value==='COM_PAGAMENTOS';
   const historicos=new Map();
   if(mostrarHistorico){
     for(const p of pagamentos){
@@ -259,15 +198,11 @@ function renderClientes(){
     return `<div class="cliente-pagamentos-discreto"><span class="cliente-pagamentos-titulo">Pagamentos recebidos</span><div class="cliente-pagamentos-lista" tabindex="0" role="region" aria-label="Histórico de pagamentos de ${escaparFinanceiro(c.nome)}">${lista.map(p=>`<div><time datetime="${escaparFinanceiro(p.data)}">${dataBR(p.data)}</time><span>${moeda(p.valor)}</span></div>`).join('')}</div></div>`;
   };
 
-  // O total a receber é o saldo atual dos clientes listados. Já o total
-  // recebido é histórico: inclui os pagamentos de clientes quitados que
-  // desapareceram da lista principal (sem somar descontos como recebimento).
-  const somarCentavos=(itens,campo)=>itens.reduce((total,c)=>total+Math.round(Number(c[campo]||0)*100),0)/100;
-  const escopoRecebidos=clientesParaTotalRecebido();
-  document.getElementById('clientesTotalReceber').textContent=moeda(somarCentavos(filtrados,'saldo'));
-  document.getElementById('clientesTotalRecebido').textContent=moeda(somarCentavos(escopoRecebidos,'total_pago'));
+  const somar=campo=>filtrados.reduce((total,c)=>total+Math.round(Number(c[campo]||0)*100),0)/100;
+  document.getElementById('clientesTotalReceber').textContent=moeda(somar('saldo'));
+  document.getElementById('clientesTotalRecebido').textContent=moeda(somar('total_pago'));
   const de=document.getElementById('clientePrevisaoDe').value,ate=document.getElementById('clientePrevisaoAte').value;
-  document.getElementById('clientesTotaisAviso').textContent=de&&ate&&de>ate?'A data inicial deve ser anterior ou igual à final.':`${filtrados.length} cliente(s) na lista · Total a receber: saldos exibidos. Total recebido: pagamentos históricos, inclusive de clientes quitados na seleção padrão, sem descontos. Busca e tipo de pessoa se aplicam a ambos; datas filtram pela previsão e situações específicas restringem os totais.`;
+  document.getElementById('clientesTotaisAviso').textContent=de&&ate&&de>ate?'A data inicial deve ser anterior ou igual à final.':`${filtrados.length} cliente(s) · Totais de todos os clientes filtrados. Recebido considera todo o histórico, sem descontos. Datas filtram a previsão de pagamento.`;
   paginaClientes=Math.min(paginaClientes,Math.max(1,Math.ceil(filtrados.length/LINHAS_TABELA)));
   renderPaginacaoTabela('clientes',paginaClientes,filtrados.length,mudarPaginaClientes);
   body.innerHTML=filtrados.length?filtrados.slice((paginaClientes-1)*LINHAS_TABELA,paginaClientes*LINHAS_TABELA).map(c=>`<tr>
@@ -280,48 +215,17 @@ function renderClientes(){
     <td>
       <div class="acoes icon-actions">
         <button class="view icon-btn" title="Ver ficha do cliente" aria-label="Ver ficha do cliente" onclick="mostrarCliente(${c.id})">👁</button>
-        <button class="view icon-btn" title="Ver histórico financeiro" aria-label="Ver histórico financeiro de ${escaparFinanceiro(c.nome)}" onclick="verHistoricoCliente(${c.id})">↺</button>
         <button class="edit icon-btn" title="Editar cliente" aria-label="Editar cliente" onclick="editarCliente(${c.id})">✎</button>
         <button class="danger icon-btn" title="Excluir cliente" aria-label="Excluir cliente" onclick="excluirCliente(${c.id})">🗑</button>
       </div>
     </td>
   </tr>`).join(''):'<tr><td colspan="7" class="empty">Nenhum cliente para os filtros selecionados.</td></tr>';
 }
-// O histórico de clientes quitados é consultado pela tabela, sem incluí-los
-// novamente na seleção de clientes que ainda devem.
-let clienteHistoricoId=null;
-function renderHistoricoClienteModal(){
-  if(clienteHistoricoId===null)return;
-  const cliente=clientes.find(c=>Number(c.id)===clienteHistoricoId);
-  const modal=document.getElementById('clienteHistoricoModal');
-  if(!cliente){if(modal?.open)modal.close();return}
-  document.getElementById('clienteHistoricoNome').textContent=cliente.nome;
-  document.getElementById('clienteHistoricoResumo').textContent=`Dívida: ${moeda(cliente.divida)} · Recebido: ${moeda(cliente.total_pago)} · Descontos: ${moeda(cliente.total_desconto)} · Saldo atual: ${moeda(cliente.saldo)}`;
-  const lista=pagamentos.filter(p=>Number(p.cliente_id)===clienteHistoricoId)
-    .slice().sort((a,b)=>String(b.data).localeCompare(String(a.data))||Number(b.id)-Number(a.id));
-  const body=document.getElementById('clienteHistoricoBody');
-  body.innerHTML=lista.length?lista.map(p=>`<tr><td>${dataBR(p.data)}</td><td>${moeda(p.valor)}</td><td>${moeda(p.desconto)}</td><td style="white-space:pre-wrap;overflow-wrap:anywhere">${escaparFinanceiro(p.observacao||'Sem observação')}</td><td><div class="acoes"><button type="button" class="edit icon-btn" title="Editar pagamento" aria-label="Editar pagamento" onclick="editarPagamentoCliente(${Number(p.id)})">✎</button><button type="button" class="danger icon-btn" title="Reverter pagamento" aria-label="Reverter pagamento" onclick="excluirPagamento(${Number(p.id)})">↶</button></div></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Nenhum pagamento registrado.</td></tr>';
-}
-function verHistoricoCliente(id){
-  if(!clientes.some(c=>Number(c.id)===Number(id)))return;
-  clienteHistoricoId=Number(id);
-  renderHistoricoClienteModal();
-  document.getElementById('clienteHistoricoModal').showModal();
-}
-// Restabelece a seleção somente se o cliente continuar com saldo a pagar.
-function selecionarClienteSeDevedor(id){
-  const select=document.getElementById('pagCliente');
-  const devedor=clientes.some(c=>Number(c.id)===Number(id)&&Number(c.saldo)>0);
-  select.value=devedor?String(id):'';
-  renderFinanceiroCliente();
-}
 function abrirFinanceiroCliente(id){
   const sel=document.getElementById('pagCliente');if(!sel)return;
-  selecionarClienteSeDevedor(id);
+  sel.value=String(id);renderFinanceiroCliente();
   document.getElementById('clienteFinanceiro')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
-document.getElementById('clienteHistoricoFechar')?.addEventListener('click',()=>document.getElementById('clienteHistoricoModal').close());
-document.getElementById('clienteHistoricoModal')?.addEventListener('close',()=>{clienteHistoricoId=null});
 async function atualizarTudo(){await Promise.all([carregarClientes(),carregarPagamentos(),carregarDashboard()])}
 
 function campo(id){return document.getElementById(id)?.value?.trim()||''}
@@ -379,14 +283,8 @@ function mascaraDocumento(e){let v=e.target.value.replace(/\D/g,'').slice(0,14);
 function mascaraCep(e){let v=e.target.value.replace(/\D/g,'').slice(0,8);if(v.length>5)v=v.slice(0,5)+'-'+v.slice(5);e.target.value=v}
 document.getElementById('cpfCnpj')?.addEventListener('input',mascaraDocumento);document.getElementById('cepCliente')?.addEventListener('input',mascaraCep);document.getElementById('ufCliente')?.addEventListener('input',e=>e.target.value=e.target.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,2));
 
-document.getElementById('pagamentoForm').addEventListener('submit',async e=>{e.preventDefault();const clienteId=Number(document.getElementById('pagCliente').value||0);if(!clienteId){msg('Selecione um cliente antes de registrar o pagamento.','erro');return}try{await api('/api/pagamentos',{method:'POST',body:JSON.stringify({cliente_id:clienteId,data:document.getElementById('pagData').value,valor:Number(document.getElementById('pagValor').value),desconto:Number(document.getElementById('pagDesconto').value||0),nova_previsao:document.getElementById('pagNovaPrevisao').disabled?null:document.getElementById('pagNovaPrevisao').value||null,observacao:document.getElementById('pagObs').value.trim()})});document.getElementById('pagNovaPrevisao').value='';document.getElementById('pagValor').value='';document.getElementById('pagDesconto').value='0';document.getElementById('pagObs').value='';if(document.getElementById('pagData'))document.getElementById('pagData').valueAsDate=new Date();await atualizarTudo();selecionarClienteSeDevedor(clienteId);renderHistoricoClienteModal();const atualizado=clientes.find(c=>c.id===clienteId);msg(atualizado&&Number(atualizado.saldo)<=0?'Conta quitada! Cliente removido das listas de bloqueados.':'Pagamento registrado.')}catch(err){msg(err.message,'erro')}})
-async function excluirPagamento(id){if(!confirm('Reverter este pagamento? O valor recebido e o desconto voltarão ao saldo devedor, e o pagamento será removido do histórico. A previsão atual será mantida.'))return;const clienteId=document.getElementById('pagCliente')?.value||'';try{await api('/api/pagamentos/'+id,{method:'DELETE'});msg('Pagamento revertido.');await atualizarTudo();if(clienteId)selecionarClienteSeDevedor(clienteId);renderHistoricoClienteModal()}catch(err){msg(err.message,'erro')}}
-document.getElementById('historicoPagBusca')?.addEventListener('input',aguardarBusca(atualizarFiltrosHistoricoPagamentos,200));
-['historicoPagDe','historicoPagAte'].forEach(id=>document.getElementById(id)?.addEventListener('change',atualizarFiltrosHistoricoPagamentos));
-document.getElementById('historicoPagLimpar')?.addEventListener('click',()=>{
-  ['historicoPagBusca','historicoPagDe','historicoPagAte'].forEach(id=>document.getElementById(id).value='');
-  atualizarFiltrosHistoricoPagamentos();
-});
+document.getElementById('pagamentoForm').addEventListener('submit',async e=>{e.preventDefault();const clienteId=Number(document.getElementById('pagCliente').value||0);if(!clienteId){msg('Selecione um cliente antes de registrar o pagamento.','erro');return}try{await api('/api/pagamentos',{method:'POST',body:JSON.stringify({cliente_id:clienteId,data:document.getElementById('pagData').value,valor:Number(document.getElementById('pagValor').value),desconto:Number(document.getElementById('pagDesconto').value||0),nova_previsao:document.getElementById('pagNovaPrevisao').disabled?null:document.getElementById('pagNovaPrevisao').value||null,observacao:document.getElementById('pagObs').value.trim()})});msg('Pagamento registrado.');document.getElementById('pagNovaPrevisao').value='';document.getElementById('pagValor').value='';document.getElementById('pagDesconto').value='0';document.getElementById('pagObs').value='';if(document.getElementById('pagData'))document.getElementById('pagData').valueAsDate=new Date();await atualizarTudo();document.getElementById('pagCliente').value=String(clienteId);renderFinanceiroCliente()}catch(err){msg(err.message,'erro')}})
+async function excluirPagamento(id){if(!confirm('Reverter este pagamento? O valor recebido e o desconto voltarão ao saldo devedor, e o pagamento será removido do histórico. A previsão atual será mantida.'))return;const clienteId=document.getElementById('pagCliente')?.value||'';try{await api('/api/pagamentos/'+id,{method:'DELETE'});msg('Pagamento revertido.');await atualizarTudo();if(clienteId){document.getElementById('pagCliente').value=clienteId;renderFinanceiroCliente()}}catch(err){msg(err.message,'erro')}}
 document.getElementById('pagCliente')?.addEventListener('change',renderFinanceiroCliente);
 
 for(const id of ['clienteFiltroStatus','clienteFiltroTipo','clientePrevisaoDe','clientePrevisaoAte'])document.getElementById(id).addEventListener('change',atualizarFiltrosClientes);
@@ -587,7 +485,7 @@ function atualizarResumoPagamento(){
   novaPrevisao.disabled=!cliente||restante<=0;
   novaPrevisao.min=document.getElementById('pagData').value||'';
 
-  document.getElementById('pagResumo').textContent=!cliente?'Selecione um cliente.':Number(cliente.saldo)<=0?'Cliente quitado. Consulte o filtro Quitados (histórico).':restante<-.001?'O recebimento mais o desconto supera o saldo.':`Abatimento: ${moeda(recebido+desconto)} · Saldo após registro: ${moeda(Math.max(0,restante))}`;
+  document.getElementById('pagResumo').textContent=!cliente?'Selecione um cliente.':restante<-.001?'O recebimento mais o desconto supera o saldo.':`Abatimento: ${moeda(recebido+desconto)} · Saldo após registro: ${moeda(Math.max(0,restante))}`;
 }
 ['pagValor','pagDesconto','pagData'].forEach(id=>document.getElementById(id).addEventListener('input',atualizarResumoPagamento));
 function atualizarDescontoOrgao(){
@@ -710,7 +608,7 @@ document.getElementById('pagEditarForm').addEventListener('submit',async e=>{
  try{
   await api('/api/pagamentos/'+p.id,{method:'PUT',body:JSON.stringify({valor:Number(document.getElementById('pagEditarValor').value),observacao:document.getElementById('pagEditarObs').value,valor_esperado:p.valor,observacao_esperada:p.observacao})});
   document.getElementById('pagEditarModal').close();
-  await atualizarTudo();selecionarClienteSeDevedor(p.cliente_id);renderHistoricoClienteModal();
+  await atualizarTudo();document.getElementById('pagCliente').value=String(p.cliente_id);renderFinanceiroCliente();
   msg('Pagamento atualizado.');
  }catch(err){document.getElementById('pagEditarErro').textContent=err.message}
  finally{pagamentoClienteSalvando=false;b.disabled=false}

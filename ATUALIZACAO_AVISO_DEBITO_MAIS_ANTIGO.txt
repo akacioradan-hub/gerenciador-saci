@@ -1,0 +1,1 @@
+Atualize app.py no Render. Avisos SACI e ARCM mostram somente o débito vencido mais antigo por cliente. A exclusão temporária do aviso mantém a regra de 5 dias; outros débitos não substituem o mais antigo enquanto ele estiver em aberto. Totais e cadastros não mudam.

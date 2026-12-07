@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from functools import wraps
-from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for, session, abort, make_response
+from flask import Flask, render_template, request, jsonify, send_file, redirect, url_for, session, abort
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import func, inspect, or_
 from sqlalchemy.exc import OperationalError, IntegrityError
@@ -417,24 +417,17 @@ def consulta_publica(token):
     clientes_publicos = []
     for cliente in registros:
         dados = cliente_dict(cliente)
-        # A consulta pública mostra apenas clientes com saldo devedor.
-        # O registro quitado permanece preservado no banco para auditoria.
-        if dados["saldo"] <= 0:
-            continue
         clientes_publicos.append({
             "nome": dados["nome"],
             "previsao": dados["previsao"],
             "status": dados["status"],
         })
 
-    resposta = make_response(render_template(
+    return render_template(
         "consulta_publica.html",
         clientes=clientes_publicos,
         atualizado_em=date.today().strftime("%d/%m/%Y"),
-    ))
-    # Evita que navegadores/proxies mantenham listas desatualizadas de bloqueados.
-    resposta.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    return resposta
+    )
 
 
 @app.get("/health")
@@ -730,6 +723,14 @@ def excluir_aviso():
     return jsonify({"ok": True})
 
 
+def debitos_mais_atrasados(registros, chave_cliente, campo_data):
+    """Um aviso por cliente, priorizando o vencimento mais antigo."""
+    selecionados = {}
+    for item in sorted(registros, key=lambda x: (x[campo_data], x["id"])):
+        selecionados.setdefault(chave_cliente(item), item)
+    return list(selecionados.values())
+
+
 @app.get("/api/dashboard")
 @login_required
 def dashboard():
@@ -771,6 +772,17 @@ def dashboard():
             clientes_60_dias.append(resumo)
         elif data_prevista < hoje:
             atrasados.append(resumo)
+
+    # O mesmo cliente pode ter vários registros de dívida na SACI.
+    def chave_cliente_saci(item):
+        documento = limpar_documento(item["cpf_cnpj"])
+        return ("documento", documento) if documento else ("nome", " ".join(item["nome"].casefold().split()))
+
+    chaves_clientes = {item["id"]: chave_cliente_saci(item) for item in itens}
+    selecionados = debitos_mais_atrasados(
+        atrasados + clientes_60_dias, lambda x: chaves_clientes[x["id"]], "previsao")
+    atrasados = [x for x in selecionados if x["dias_atraso"] < 60]
+    clientes_60_dias = [x for x in selecionados if x["dias_atraso"] >= 60]
 
     vencem_hoje.sort(key=lambda x: x["nome"].lower())
     atrasados.sort(key=lambda x: (x["previsao"], x["nome"].lower()))
@@ -871,15 +883,18 @@ def dashboard():
     receitas = db.metadata.tables['receitas_unidades']
     clientes_arcm = db.metadata.tables['clientes_receitas']
     linhas_arcm = db.session.execute(db.select(
-        receitas.c.id, receitas.c.descricao, receitas.c.valor, receitas.c.vencimento,
+        receitas.c.id, receitas.c.cliente_id, receitas.c.descricao, receitas.c.valor, receitas.c.vencimento,
         clientes_arcm.c.nome.label('cliente_nome')
     ).select_from(receitas.outerjoin(clientes_arcm, receitas.c.cliente_id == clientes_arcm.c.id)).where(
         receitas.c.unidade == 'arcm', receitas.c.recebida.is_(False),
         receitas.c.vencimento < hoje, receitas.c.valor > 0
     ).order_by(receitas.c.vencimento, receitas.c.id)).mappings()
-    arcm_atrasadas = [dict(id=r['id'], descricao=r['descricao'], cliente_nome=r['cliente_nome'],
+    arcm_atrasadas = [dict(id=r['id'], cliente_id=r['cliente_id'], descricao=r['descricao'], cliente_nome=r['cliente_nome'],
         valor=float(r['valor']), vencimento=r['vencimento'].isoformat(),
         dias_atraso=(hoje-r['vencimento']).days) for r in linhas_arcm]
+    arcm_atrasadas = debitos_mais_atrasados(arcm_atrasadas,
+        lambda x: ('cliente', x['cliente_id']) if x['cliente_id'] is not None else ('debito', x['id']),
+        'vencimento')
     arcm_atrasadas = avisos_visiveis(arcm_atrasadas, 'arcm', 'vencimento')
 
     vencem_hoje = avisos_visiveis(vencem_hoje, "hoje", "previsao")
