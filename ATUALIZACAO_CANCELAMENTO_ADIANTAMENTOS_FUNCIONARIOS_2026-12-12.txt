@@ -1,0 +1,15 @@
+ATUALIZAÇÃO — 12/12/2026 — Cancelamento de adiantamentos no cadastro dos funcionários
+
+1. Abra Despesas Gerais > Cadastros vinculados > Funcionários.
+2. Clique em Adiantamentos na linha do funcionário.
+3. Veja todos os adiantamentos, independentemente da competência selecionada em Despesas Gerais.
+4. Clique em Cancelar adiantamento e confirme.
+
+- Adiantamento vinculado a salário em aberto: o registro é excluído e o valor retorna ao saldo do salário em uma única transação no banco.
+- Adiantamento vinculado a salário quitado: exige reabertura prévia do salário antes do cancelamento, para evitar inconsistências financeiras.
+- Adiantamento avulso: o lançamento é excluído, sem alterar um salário não vinculado.
+- Cadastros de funcionários e demais despesas permanecem preservados.
+- Não é necessário migrar ou recriar o banco de dados PostgreSQL.
+- Publique a nova versão no GitHub/Render mantendo as variáveis de ambiente e o banco de dados.
+
+ATENÇÃO: o cancelamento atualmente exclui o lançamento; antes de publicar, faça backup se desejar arquivar os registros originais.

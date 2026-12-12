@@ -225,7 +225,14 @@ def registrar_despesas(app, db, login_required):
 
     def consultar():
         competencia = mes(request.args.get('mes') or hoje().strftime('%Y-%m'))
-        stmt = db.select(Despesa).where(Despesa.competencia == competencia)
+        # Visão da competência: lançamentos próprios do mês + contas antigas ainda
+        # não quitadas cujo vencimento já ocorreu até o final do mês consultado.
+        # Não cria outra despesa nem altera a competência original no banco.
+        fim = date.fromisoformat(proximo_mes(competencia) + '-01')
+        stmt = db.select(Despesa).where(or_(
+            Despesa.competencia == competencia,
+            (Despesa.competencia < competencia) & (Despesa.vencimento < fim) & Despesa.pago.is_(False),
+        ))
         pagamento_de = date.fromisoformat(request.args['pagamento_de']) if request.args.get('pagamento_de') else None
         pagamento_ate = date.fromisoformat(request.args['pagamento_ate']) if request.args.get('pagamento_ate') else None
         if pagamento_de and pagamento_ate and pagamento_de > pagamento_ate:
@@ -292,6 +299,42 @@ def registrar_despesas(app, db, login_required):
         return jsonify({tipo: [cadastro_dict(r) for r in db.session.execute(db.select(modelo).order_by(modelo.nome)).scalars()]
                         for tipo, modelo in modelos.items()})
 
+    @app.get('/api/despesas/cadastros/funcionarios/<int:funcionario_id>/adiantamentos')
+    @login_required
+    def listar_adiantamentos_funcionario(funcionario_id):
+        """Consulta todos os adiantamentos de um funcionário, independentemente do mês visível."""
+        funcionario = db.session.get(Funcionario, funcionario_id)
+        if funcionario is None:
+            return jsonify(erro='Funcionário não encontrado.'), 404
+        registros = db.session.execute(db.select(Despesa).where(
+            Despesa.funcionario_id == funcionario_id,
+            or_(Despesa.adiantamento_de_id.is_not(None),
+                func.lower(Despesa.categoria).in_(('adiantamento de funcionário',
+                                                     'adiantamento de salario',
+                                                     'adiantamento de salário')))
+        ).order_by(Despesa.data_pagamento.desc(), Despesa.id.desc())).scalars().all()
+        itens = []
+        for r in registros:
+            pai = db.session.get(Despesa, r.adiantamento_de_id) if r.adiantamento_de_id else None
+            # O salário já quitado não pode ser recalculado sem antes reabrir o saldo.
+            pode_cancelar = not (pai and pai.pago)
+            itens.append({
+                'id': r.id,
+                'data_pagamento': r.data_pagamento.isoformat() if r.data_pagamento else None,
+                'competencia': r.competencia,
+                'valor': float(r.valor),
+                'pago': bool(r.pago),
+                'tipo': 'Vinculado ao salário' if r.adiantamento_de_id else 'Lançamento avulso',
+                'salario_id': r.adiantamento_de_id,
+                'salario_descricao': pai.descricao if pai else None,
+                'salario_saldo': float(pai.valor) if pai else None,
+                'salario_pago': bool(pai.pago) if pai else None,
+                'pode_cancelar': pode_cancelar,
+                'motivo_bloqueio': 'Reabra o salário quitado antes de cancelar este adiantamento.' if not pode_cancelar else None,
+            })
+        return jsonify(funcionario={'id': funcionario.id, 'nome': funcionario.nome},
+                       registros=itens, total=float(sum((r.valor for r in registros if r.pago), Decimal(0))))
+
     @app.route('/api/despesas/cadastros/<tipo>', methods=['POST'])
     @app.route('/api/despesas/cadastros/<tipo>/<int:ident>', methods=['PUT', 'DELETE'])
     @login_required
@@ -349,10 +392,13 @@ def registrar_despesas(app, db, login_required):
         total = sum((r.valor for r in registros), Decimal(0))
         pago = sum((r.valor for r in registros if r.pago), Decimal(0))
         atrasado = sum((r.valor for r in registros if not r.pago and r.vencimento < hoje()), Decimal(0))
+        pendencias_anteriores = [r for r in registros if r.competencia < competencia and not r.pago]
         por_grupo = {g: float(sum((r.valor for r in registros if r.grupo == g), Decimal(0))) for g in grupos}
         return jsonify(registros=[despesa_dict(r) for r in registros], resumo={
             'juros_pagos_mes': float(juros_pagos_mes), 'total': float(total), 'pago': float(pago), 'aberto': float(total-pago),
-            'atrasado': float(atrasado), 'quantidade': len(registros), 'por_grupo': por_grupo})
+            'atrasado': float(atrasado), 'pendencias_anteriores': float(sum((r.valor for r in pendencias_anteriores), Decimal(0))),
+            'quantidade_anteriores': len(pendencias_anteriores),
+            'quantidade': len(registros), 'por_grupo': por_grupo})
 
     @app.route('/api/despesas', methods=['POST'])
     @app.route('/api/despesas/<int:ident>', methods=['PUT', 'DELETE'])

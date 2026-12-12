@@ -7,6 +7,7 @@ const despCategorias={
 let despesasMes=[],despCadastros={funcionarios:[],veiculos:[],fornecedores:[],terceirizados:[]},despTipoCadastro='funcionarios';
 const despEl=id=>document.getElementById(id);
 const despNomes={funcionarios:'Funcionários',veiculos:'Veículos',fornecedores:'Fornecedores',terceirizados:'Terceirizados'};
+const despNomesSingular={funcionarios:'funcionário',veiculos:'veículo',fornecedores:'fornecedor',terceirizados:'terceirizado'};
 const despHoje=()=>{const partes=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Fortaleza',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>partes.find(p=>p.type===k).value).join('-')};
 function despParametros(){
   const params=new URLSearchParams({mes:despEl('despMes').value});
@@ -26,7 +27,7 @@ async function carregarDespesas(){
   const r=d.resumo||{};
   for(const [id,campo] of Object.entries({despTotal:'total',despPagoTotal:'pago',despAberto:'aberto',despAtrasado:'atrasado'}))despEl(id).textContent=moeda(r[campo]);
   despEl('despJurosMes').textContent=moeda(r.juros_pagos_mes||0);
-  despEl('despContagem').textContent=`${r.quantidade||0} conta(s) · Totais conforme o mês de competência e os filtros.`;
+  despEl('despContagem').textContent=`${r.quantidade||0} conta(s) · ${r.quantidade_anteriores||0} pendência(s) de meses anteriores (${moeda(r.pendencias_anteriores||0)}) · Sem duplicação de cobranças. Totais conforme os filtros.`;
   despEl('despGrupos').innerHTML=Object.entries(r.por_grupo||{}).map(([g,v])=>`<div><span>${escaparFinanceiro(g)}</span><strong>${moeda(v)}</strong></div>`).join('');
   despEl('despExportar').href='/api/exportar/despesas.csv?'+params;
   renderResumoVinculado(r,params);
@@ -62,7 +63,8 @@ function renderContasMes(){
   const inicio=(despPagina-1)*DESP_POR_PAGINA;
   despEl('despesasBody').innerHTML=despesasMes.length?despesasMes.slice(inicio,inicio+DESP_POR_PAGINA).map(r=>{
     const vinculos=[r.fornecedor_nome,r.funcionario_nome,r.veiculo_nome,r.terceirizado_nome].filter(Boolean);
-    return `<tr><td><strong>${escaparFinanceiro(r.descricao)}</strong><div class="table-sub">${escaparFinanceiro(r.grupo)} · ${escaparFinanceiro(r.categoria)}${r.repetir_mensal?' · Mensal':''}${r.adiantamento_de_id?' · Salário #'+r.adiantamento_de_id:''}</div>${r.documento?`<div class="table-sub">${escaparFinanceiro(r.documento)}</div>`:''}</td>
+    const pendenciaAnterior=!r.pago && r.competencia<despEl('despMes').value;
+    return `<tr><td><strong>${escaparFinanceiro(r.descricao)}</strong>${pendenciaAnterior?`<div class="table-sub">Pendente de ${escaparFinanceiro(r.competencia.slice(5,7)+'/'+r.competencia.slice(0,4))} · competência original</div>`:''}<div class="table-sub">${escaparFinanceiro(r.grupo)} · ${escaparFinanceiro(r.categoria)}${r.repetir_mensal?' · Mensal':''}${r.adiantamento_de_id?' · Salário #'+r.adiantamento_de_id:''}</div>${r.documento?`<div class="table-sub">${escaparFinanceiro(r.documento)}</div>`:''}</td>
       <td>${vinculos.map(v=>`<div class="table-sub">${escaparFinanceiro(v)}</div>`).join('')||'—'}</td>
       <td><span title="${r.urgente_automatico?'Urgente automaticamente: conta vencida':'Prioridade cadastrada'}" class="desp-priority ${escaparFinanceiro(r.prioridade)}">${escaparFinanceiro(r.prioridade)}</span></td>
       <td>${dataBR(r.vencimento)}</td><td>${moeda(r.valor)}${r.total_adiantado>0?`<div class="table-sub">Salário programado: ${moeda(r.salario_programado)}<br>Adiantado: ${moeda(r.total_adiantado)}<br>${r.pago?'Saldo quitado':'Saldo a pagar'}</div>`:''}${r.juros>0?`<div class="table-sub">Base: ${moeda(r.valor_base)}<br>Juros/acréscimos: ${moeda(r.juros)}</div>`:''}${r.desconto>0?`<div class="table-sub">Programado: ${moeda(r.valor_base)}<br>Desconto/redução: ${moeda(r.desconto)}</div>`:''}</td>
@@ -171,16 +173,26 @@ async function excluirDespesa(id){
   const r=despesasMes.find(x=>x.id===id);
   if(r?.adiantamento_de_id){if(!confirm('Cancelar este adiantamento e devolver seu valor ao saldo do salário?'))return}
   else if(!confirm(r?.repetir_mensal?'Excluir esta despesa e interromper as próximas repetições? Os outros meses já cadastrados serão mantidos.':'Excluir esta despesa?'))return;
-  try{await api('/api/despesas/'+id,{method:'DELETE'});await carregarDespesas();await carregarDespesasDashboard();msg('Despesa excluída.')}catch(e){msg(e.message,'erro')}
+  try{await api('/api/despesas/'+id,{method:'DELETE'});await carregarDespesas();await carregarDespesasDashboard();msg(r?.adiantamento_de_id?'Adiantamento cancelado. Valor devolvido ao saldo do salário.':'Despesa excluída.')}catch(e){msg(e.message,'erro')}
 }
-function limparCadastroDespesa(){despEl('despCadForm').reset();despEl('despCadId').value=''}
+function limparCadastroDespesa(){
+  despEl('despCadForm').reset();
+  despEl('despCadId').value='';
+  despEl('despCadFormTitulo').textContent='Novo '+despNomesSingular[despTipoCadastro];
+  despEl('despCadSalvar').textContent='Salvar cadastro';
+}
 function trocarCadastroDespesa(tipo,abrir=false){
-  despTipoCadastro=tipo;limparCadastroDespesa();despEl('despCadTitulo').textContent=despNomes[tipo];
+  if(!Object.prototype.hasOwnProperty.call(despNomes,tipo))return;
+  despTipoCadastro=tipo;
+  limparCadastroDespesa();
+  despEl('despCadTitulo').textContent=despNomes[tipo]+' cadastrados';
+  despEl('despNovoCadastro').textContent='+ Novo '+despNomesSingular[tipo];
+  document.querySelectorAll('[data-desp-catalog]').forEach(botao=>botao.setAttribute('aria-pressed',String(botao.dataset.despCatalog===tipo)));
   document.querySelectorAll('[data-desp-field]').forEach(el=>el.classList.toggle('hidden',!el.dataset.despField.split(' ').includes(tipo)));
   despEl('despCadPlaca').required=tipo==='veiculos';
   despEl('despCadForm').classList.toggle('hidden',!abrir);
-  if(abrir)despEl('despCadForm').scrollIntoView({behavior:'smooth',block:'start'});
   renderCadastrosDespesas();
+  if(abrir){despEl('despCadForm').scrollIntoView({behavior:'smooth',block:'nearest'});despEl('despCadNome').focus()}
 }
 function renderCadastrosDespesas(){
   const campos={
@@ -191,17 +203,86 @@ function renderCadastrosDespesas(){
   }[despTipoCadastro];
   const colunas=[...campos.map(([,titulo])=>titulo),'Ações'];
   despEl('despCadHead').innerHTML='<tr>'+colunas.map(c=>`<th scope="col">${c}</th>`).join('')+'</tr>';
-  const registros=despCadastros[despTipoCadastro];
+  const registros=despCadastros[despTipoCadastro]||[];
+  despEl('despCadContagem').textContent=registros.length
+    ?`${registros.length} cadastro(s) · Clique em Editar para alterar os dados.`
+    :'Nenhum registro nesta categoria. Clique em Novo para cadastrar.';
   despEl('despCadBody').innerHTML=registros.length?registros.map(r=>{
     const celulas=campos.map(([campo])=>`<td>${campo==='data_nascimento'?dataBR(r[campo]):escaparFinanceiro(String(r[campo]??'')||'—')}</td>`).join('');
-    return `<tr>${celulas}<td><div class="acoes"><button type="button" class="secondary" onclick="verDespesasVinculadas(${r.id})">Ver despesas</button><button type="button" class="edit icon-btn" title="Editar cadastro" aria-label="Editar cadastro" onclick="editarCadastroDespesa(${r.id})">✎</button><button type="button" class="danger icon-btn" title="Excluir cadastro" aria-label="Excluir cadastro" onclick="excluirCadastroDespesa(${r.id})">🗑</button></div></td></tr>`;
-  }).join(''):`<tr><td colspan="${colunas.length}" class="empty">Nenhum cadastro.</td></tr>`;
+    const adiantamentos=despTipoCadastro==='funcionarios'
+      ?`<button type="button" class="secondary" onclick="abrirAdiantamentosFuncionario(${r.id})" aria-label="Ver adiantamentos de ${escaparFinanceiro(r.nome)}">Adiantamentos</button>`:'';
+    return `<tr>${celulas}<td><div class="acoes desp-cad-acoes"><button type="button" class="secondary" onclick="verDespesasVinculadas(${r.id})">Ver despesas</button>${adiantamentos}<button type="button" class="edit desp-cad-edit" title="Editar cadastro" aria-label="Editar ${escaparFinanceiro(r.nome)}" onclick="editarCadastroDespesa(${r.id})">✎ Editar</button><button type="button" class="danger icon-btn" title="Excluir cadastro" aria-label="Excluir ${escaparFinanceiro(r.nome)}" onclick="excluirCadastroDespesa(${r.id})">🗑</button></div></td></tr>`;
+  }).join(''):`<tr><td colspan="${colunas.length}" class="empty">Nenhum cadastro nesta categoria.</td></tr>`;
+}
+// A ficha de funcionário exibe adiantamentos de todas as competências,
+// inclusive os que não aparecem no filtro mensal de Despesas Gerais.
+let despFuncionarioAdiantamentosId=null;
+let despFuncionarioAdiantamentosAtual=[];
+let despCancelandoAdiantamento=false;
+async function abrirAdiantamentosFuncionario(id){
+  const r=despCadastros.funcionarios.find(x=>x.id===id);if(!r)return;
+  despFuncionarioAdiantamentosId=id;
+  despEl('despAdiNome').textContent='Funcionário: '+r.nome;
+  despEl('despAdiResumo').textContent='Consultando adiantamentos...';
+  despEl('despAdiBody').innerHTML='<tr><td colspan="6" class="empty">Carregando...</td></tr>';
+  const modal=despEl('despAdiantamentosModal');modal.classList.remove('hidden');
+  if(!modal.open)modal.showModal();
+  await recarregarAdiantamentosFuncionario();
+}
+async function recarregarAdiantamentosFuncionario(){
+  const id=despFuncionarioAdiantamentosId;if(!id)return;
+  try{
+    const dados=await api('/api/despesas/cadastros/funcionarios/'+id+'/adiantamentos');
+    if(id!==despFuncionarioAdiantamentosId||!despEl('despAdiantamentosModal').open)return;
+    despFuncionarioAdiantamentosAtual=dados.registros||[];
+    despEl('despAdiResumo').textContent=`${despFuncionarioAdiantamentosAtual.length} adiantamento(s) registrado(s) · Total pago: ${moeda(dados.total||0)}.`;
+    despEl('despAdiBody').innerHTML=despFuncionarioAdiantamentosAtual.length?despFuncionarioAdiantamentosAtual.map(r=>{
+      const salario=r.salario_id?`${escaparFinanceiro(r.salario_descricao||'Salário')}<div class="table-sub">Saldo atual: ${moeda(r.salario_saldo)}</div>`:'Lançamento avulso';
+      const cancelar=r.pode_cancelar
+        ?`<button type="button" class="danger" onclick="cancelarAdiantamentoFuncionario(${r.id})" aria-label="Cancelar adiantamento de ${moeda(r.valor)}">Cancelar adiantamento</button>`
+        :'<button type="button" class="danger" disabled title="Reabra o salário quitado para liberar o cancelamento.">Cancelar adiantamento</button><div class="table-sub">Reabra o salário quitado antes de cancelar.</div>';
+      return `<tr><td>${r.data_pagamento?dataBR(r.data_pagamento):'—'}</td><td>${escaparFinanceiro(r.competencia.slice(5,7)+'/'+r.competencia.slice(0,4))}</td><td>${moeda(r.valor)}</td><td>${escaparFinanceiro(r.tipo)}</td><td>${salario}</td><td>${cancelar}</td></tr>`;
+    }).join(''):'<tr><td colspan="6" class="empty">Nenhum adiantamento registrado para este funcionário.</td></tr>';
+  }catch(e){
+    despEl('despAdiResumo').textContent='Não foi possível consultar os adiantamentos.';
+    despEl('despAdiBody').innerHTML='<tr><td colspan="6" class="empty">Erro ao carregar. Tente atualizar.</td></tr>';
+    msg(e.message,'erro');
+  }
+}
+async function cancelarAdiantamentoFuncionario(id){
+  if(despCancelandoAdiantamento)return;
+  const r=despFuncionarioAdiantamentosAtual.find(x=>x.id===id);
+  if(!r||!r.pode_cancelar)return;
+  const mensagem=r.salario_id
+    ?`Cancelar o adiantamento de ${moeda(r.valor)}? O lançamento será excluído e o valor retornará ao saldo do salário. Confirme somente se o pagamento foi registrado por engano ou estornado; o sistema não realiza devolução bancária. Essa ação não poderá ser desfeita.`
+    :`Cancelar o adiantamento avulso de ${moeda(r.valor)}? O lançamento será excluído das despesas, sem alterar o saldo de nenhum salário. Confirme somente se foi registrado por engano ou estornado. Essa ação não poderá ser desfeita.`;
+  if(!confirm(mensagem))return;
+  despCancelandoAdiantamento=true;
+  try{
+    await api('/api/despesas/'+id,{method:'DELETE'});
+    await recarregarAdiantamentosFuncionario();
+    await carregarDespesas();await carregarDespesasDashboard();
+    msg(r.salario_id?'Adiantamento cancelado. Valor devolvido ao saldo do salário.':'Adiantamento avulso cancelado.');
+  }catch(e){msg(e.message,'erro');await recarregarAdiantamentosFuncionario()}
+  finally{despCancelandoAdiantamento=false}
+}
+function fecharAdiantamentosFuncionario(){
+  if(despCancelandoAdiantamento)return;
+  const modal=despEl('despAdiantamentosModal');
+  if(modal.open)modal.close();
+  modal.classList.add('hidden');
+  despFuncionarioAdiantamentosId=null;
+  despFuncionarioAdiantamentosAtual=[];
 }
 function editarCadastroDespesa(id){
-  const r=despCadastros[despTipoCadastro].find(x=>x.id===id);if(!r)return;
+  const r=(despCadastros[despTipoCadastro]||[]).find(x=>x.id===id);if(!r)return;
+  limparCadastroDespesa();
   for(const [campo,sufixo] of Object.entries({id:'Id',nome:'Nome',cargo:'Cargo',data_nascimento:'Nascimento',endereco:'Endereco',servico:'Servico',telefone:'Telefone',placa:'Placa',ano:'Ano',documento:'Documento',observacoes:'Observacoes'}))despEl('despCad'+sufixo).value=r[campo]??'';
+  despEl('despCadFormTitulo').textContent='Editar '+despNomesSingular[despTipoCadastro];
+  despEl('despCadSalvar').textContent='Salvar alterações';
   despEl('despCadForm').classList.remove('hidden');
-  despEl('despCadForm').scrollIntoView({behavior:'smooth',block:'start'});
+  despEl('despCadForm').scrollIntoView({behavior:'smooth',block:'nearest'});
+  despEl('despCadNome').focus();
 }
 async function excluirCadastroDespesa(id){
   if(!confirm('Excluir este cadastro? Cadastros com despesas vinculadas serão preservados.'))return;
@@ -227,6 +308,14 @@ if(despEl('despesas')){
     despEl('despVinculadosFechar').focus();
   });
   despEl('despVinculadosFechar').addEventListener('click',fecharVinculadosModal);
+  despEl('despAdiFechar').addEventListener('click',fecharAdiantamentosFuncionario);
+  despEl('despAdiAtualizar').addEventListener('click',recarregarAdiantamentosFuncionario);
+  despEl('despAdiantamentosModal').addEventListener('cancel',e=>{if(despCancelandoAdiantamento)e.preventDefault()});
+  despEl('despAdiantamentosModal').addEventListener('close',()=>{
+    despEl('despAdiantamentosModal').classList.add('hidden');
+    despFuncionarioAdiantamentosId=null;
+    despFuncionarioAdiantamentosAtual=[];
+  });
   despEl('despVinculadosCard').addEventListener('close',()=>{
     despEl('despVinculadosCard').classList.add('hidden');
     despEl('despAbrirVinculados').setAttribute('aria-expanded','false');
@@ -255,19 +344,20 @@ if(despEl('despesas')){
     try{await api(id?'/api/despesas/'+id:'/api/despesas',{method:id?'PUT':'POST',body:JSON.stringify(payload)});despEl('despMes').value=payload.competencia;fecharCadastroDespesa();await carregarDespesas();await carregarDespesasDashboard();msg(id?'Despesa atualizada.':'Despesa cadastrada.')}catch(e){msg(e.message,'erro')}
   });
   ['despPagamentoDe','despPagamentoAte','despMes','despFiltroGrupo','despFiltroCategoria','despFiltroStatus','despFiltroPrioridade','despFiltroFuncionario','despFiltroVeiculo','despFiltroFornecedor','despFiltroTerceirizado'].forEach(id=>despEl(id).addEventListener('change',()=>{if(id==='despFiltroGrupo')atualizarFiltroCategoria();filtrarContasMes().catch(e=>msg(e.message,'erro'))}));
-  document.querySelectorAll('[data-desp-catalog]').forEach(b=>b.addEventListener('click',()=>trocarCadastroDespesa(b.dataset.despCatalog,true)));
-  despEl('despExibirCadastros').addEventListener('click',()=>{
-    const lista=despEl('despListaCadastros'),botao=despEl('despExibirCadastros');
-    const mostrar=lista.classList.contains('hidden');
-    lista.classList.toggle('hidden',!mostrar);
-    botao.textContent=mostrar?'Ocultar cadastrados':'Exibir cadastrados';
-    botao.setAttribute('aria-expanded',String(mostrar));
-  });
+  document.querySelectorAll('[data-desp-catalog]').forEach(b=>b.addEventListener('click',()=>trocarCadastroDespesa(b.dataset.despCatalog)));
+  despEl('despNovoCadastro').addEventListener('click',()=>trocarCadastroDespesa(despTipoCadastro,true));
   despEl('despCadCancelar').addEventListener('click',()=>{limparCadastroDespesa();despEl('despCadForm').classList.add('hidden')});
   despEl('despCadForm').addEventListener('submit',async e=>{
     e.preventDefault();const id=despEl('despCadId').value;
     const payload=Object.fromEntries(Object.entries({nome:'Nome',cargo:'Cargo',data_nascimento:'Nascimento',endereco:'Endereco',servico:'Servico',telefone:'Telefone',placa:'Placa',ano:'Ano',documento:'Documento',observacoes:'Observacoes'}).map(([k,v])=>[k,despEl('despCad'+v).value]));
-    try{await api('/api/despesas/cadastros/'+despTipoCadastro+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(payload)});limparCadastroDespesa();despEl('despCadForm').classList.add('hidden');await carregarCadastrosDespesas();await carregarDespesas();await carregarDashboard();msg('Cadastro salvo.')}catch(e){msg(e.message,'erro')}
+    const tipo=despTipoCadastro;
+    const botao=despEl('despCadSalvar');botao.disabled=true;
+    try{
+      await api('/api/despesas/cadastros/'+tipo+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(payload)});
+      limparCadastroDespesa();despEl('despCadForm').classList.add('hidden');
+      await carregarCadastrosDespesas();await carregarDespesas();await carregarDashboard();
+      msg(id?'Cadastro atualizado com sucesso.':'Cadastro criado com sucesso.');
+    }catch(e){msg(e.message,'erro')}finally{botao.disabled=false}
   });
   document.querySelectorAll('.tab-btn[data-tab="despesas"]').forEach(b=>b.addEventListener('click',async()=>{
     try{await carregarCadastrosDespesas();await carregarDespesas()}catch(e){msg(e.message,'erro')}
