@@ -730,6 +730,23 @@ def excluir_aviso():
     return jsonify({"ok": True})
 
 
+def nome_chave_aviso(nome):
+    return " ".join((nome or "").split()).casefold()
+
+
+def debitos_mais_antigos(registros, campo_data, chave_grupo):
+    """Seleciona um débito por grupo antes de aplicar a dispensa de avisos."""
+    escolhidos = {}
+    for item in sorted(registros, key=lambda x: (x[campo_data], x["id"])):
+        escolhidos.setdefault(chave_grupo(item), item)
+    return list(escolhidos.values())
+
+
+def chave_cliente_saci(item):
+    documento = re.sub(r"\D", "", item.get("cpf_cnpj") or "")
+    return ("documento", documento) if documento else ("nome", nome_chave_aviso(item["nome"]))
+
+
 @app.get("/api/dashboard")
 @login_required
 def dashboard():
@@ -752,6 +769,7 @@ def dashboard():
     vencem_hoje = []
     atrasados = []
     clientes_60_dias = []
+    chaves_clientes = {i["id"]: chave_cliente_saci(i) for i in itens}
     for item in itens:
         if item["saldo"] <= 0 or not item["previsao"]:
             continue
@@ -771,6 +789,12 @@ def dashboard():
             clientes_60_dias.append(resumo)
         elif data_prevista < hoje:
             atrasados.append(resumo)
+
+    # Agrupar as duas faixas de atraso juntas, evitando um aviso em cada faixa.
+    mais_antigos = debitos_mais_antigos(atrasados + clientes_60_dias, "previsao",
+                                         lambda x: chaves_clientes[x["id"]])
+    atrasados = [x for x in mais_antigos if x["dias_atraso"] < 60]
+    clientes_60_dias = [x for x in mais_antigos if x["dias_atraso"] >= 60]
 
     vencem_hoje.sort(key=lambda x: x["nome"].lower())
     atrasados.sort(key=lambda x: (x["previsao"], x["nome"].lower()))
@@ -821,6 +845,9 @@ def dashboard():
                 "numero_ordem": r.numero_ordem,
                 "dias_atraso": dias_atraso,
             })
+    quantidade_orgaos_60_dias = len(orgaos_60_dias)
+    orgaos_60_dias = debitos_mais_antigos(orgaos_60_dias, "data_debito",
+                                          lambda x: nome_chave_aviso(x["nome_orgao"]))
     orgaos_60_dias.sort(key=lambda x: (-x["dias_atraso"], x["nome_orgao"].lower()))
 
     anos = sorted({r.data_debito.year for r in orgaos if r.data_debito})
@@ -871,15 +898,17 @@ def dashboard():
     receitas = db.metadata.tables['receitas_unidades']
     clientes_arcm = db.metadata.tables['clientes_receitas']
     linhas_arcm = db.session.execute(db.select(
-        receitas.c.id, receitas.c.descricao, receitas.c.valor, receitas.c.vencimento,
+        receitas.c.id, receitas.c.descricao, receitas.c.valor, receitas.c.vencimento, receitas.c.cliente_id,
         clientes_arcm.c.nome.label('cliente_nome')
     ).select_from(receitas.outerjoin(clientes_arcm, receitas.c.cliente_id == clientes_arcm.c.id)).where(
         receitas.c.unidade == 'arcm', receitas.c.recebida.is_(False),
         receitas.c.vencimento < hoje, receitas.c.valor > 0
     ).order_by(receitas.c.vencimento, receitas.c.id)).mappings()
-    arcm_atrasadas = [dict(id=r['id'], descricao=r['descricao'], cliente_nome=r['cliente_nome'],
+    arcm_atrasadas = [dict(id=r['id'], cliente_id=r['cliente_id'], descricao=r['descricao'], cliente_nome=r['cliente_nome'],
         valor=float(r['valor']), vencimento=r['vencimento'].isoformat(),
         dias_atraso=(hoje-r['vencimento']).days) for r in linhas_arcm]
+    arcm_atrasadas = debitos_mais_antigos(arcm_atrasadas, "vencimento",
+        lambda x: ("cliente", x["cliente_id"]) if x["cliente_id"] is not None else ("receita", x["id"]))
     arcm_atrasadas = avisos_visiveis(arcm_atrasadas, 'arcm', 'vencimento')
 
     vencem_hoje = avisos_visiveis(vencem_hoje, "hoje", "previsao")
@@ -914,7 +943,7 @@ def dashboard():
             "quantidade": org_qtd,
             "quantidade_pago": org_qtd_pago,
             "quantidade_nao_pago": org_qtd_nao_pago,
-            "quantidade_60_dias": len(orgaos_60_dias),
+            "quantidade_60_dias": quantidade_orgaos_60_dias,
             "por_ano": org_por_ano,
             "top_devedores": org_top_devedores,
         },
